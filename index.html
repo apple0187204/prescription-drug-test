@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17324d">
-<title>處方藥品逐項核對｜手機測試版</title>
+<title>處方藥品逐項核對｜V2.1 測試版</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;color:#17212b;background:#f3f6f8}
 *{box-sizing:border-box}body{margin:0}header{background:#17324d;color:white;padding:17px 16px}header h1{font-size:20px;margin:0 0 4px}header p{font-size:12px;color:#d8e3ec;margin:0}
@@ -32,7 +32,7 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
 </style>
 </head>
 <body>
-<header><h1>處方藥品逐項核對</h1><p>手機優先｜本機 OCR｜藥品區域框選／逐列辨識測試版｜官方 NHIA／TFDA 資料核對</p></header>
+<header><h1>處方藥品逐項核對</h1><p>手機優先｜本機 OCR｜V2.1｜藥品區域框選／逐列辨識測試版｜官方 NHIA／TFDA 資料核對</p></header>
 <main>
 <section class="card" id="uploadCard">
 <h2>① 匯入處方簽</h2>
@@ -79,7 +79,7 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
 <section class="card">
 <h2>官方資料來源與隱私</h2>
 <p class="muted">藥品身分以健保署 NHIA 官方資料核對；藥品外盒及外觀照片只接受 TFDA 官方資料。尚未完成官方資料串接時，不顯示未核實圖片。</p>
-<div class="notice">本機 OCR 只在瀏覽器辨識框選影像，不將原始處方送至 AI OCR 服務。此測試版不會自動連線 NHIA／TFDA，也不會把符合格式當成藥品已確認。正式上線仍需 HTTPS、官方資料介面及完整隱私測試。</div>
+<div class="notice">本機 OCR 只在瀏覽器辨識框選影像，不將原始處方送至 AI OCR 服務。健保碼候選只接受完整獨立英數字 token，必須以 A、B 或 N 開頭且恰為 10 碼；不從較長字串中間截取。此測試版不會自動連線 NHIA／TFDA，也不會把符合格式當成藥品已確認。正式上線仍需 HTTPS、官方資料介面及完整隱私測試。</div>
 </section>
 </main>
 <div class="fixedbar"><button class="btn secondary" id="backTop">回到處方</button><button class="btn" id="startReview" disabled>開始逐項核對</button></div>
@@ -88,7 +88,7 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
  onload="document.getElementById('ocrStatus').textContent='OCR 引擎已載入；可拍攝處方'"
  onerror="document.getElementById('ocrStatus').textContent='OCR 引擎載入失敗，請確認網路可連線至 CDN'"></script>
 <script>
-const pattern=/^[A-Z][A-Z0][0-9]{6}[0-9G][0-9]$/;
+const pattern=/^[ABN][A-Z0][0-9]{6}[0-9G][0-9]$/;
 const $=id=>document.getElementById(id);
 let imageFile=null, worker=null, drugs=[], current=0, fuzzy=[];
 let sourceBitmap=null, cropRect=null, dragStart=null, cropReady=false;
@@ -180,7 +180,7 @@ function makeCropCanvas(){
  }
  return c;
 }
-const codeRegex=/^[A-Z][A-Z0][0-9]{6}[0-9G][0-9]$/;
+const codeRegex=/^[ABN][A-Z0][0-9]{6}[0-9G][0-9]$/;
 function normalizeCodeText(s){
  return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 }
@@ -189,8 +189,10 @@ function parseRows(ocrData){
   .filter(x=>x.text);
  const isMedicineLine=t=>/[A-Za-z]{3,}/.test(t) && (/(\d+(?:\.\d+)?\s*(?:mcg|μg|mg|g|ml|mL|tab|cap|bot|tablet|capsule))/i.test(t) || /\/(?:tab|cap|bot)/i.test(t));
  const extractCode=t=>{
-  const tokens=String(t||'').toUpperCase().match(/[A-Z0-9]{10}/g)||[];
-  return tokens.find(t=>codeRegex.test(t)) || null;
+  // Only evaluate complete alphanumeric tokens. Never slide a 10-character
+  // window through a longer token or strip a prefix to manufacture a code.
+  const tokens=String(t||'').toUpperCase().match(/[A-Z0-9]+/g)||[];
+  return tokens.find(token=>/^[ABN]/.test(token) && token.length===10 && codeRegex.test(token)) || null;
  };
  const medicineLines=lines.map((l,i)=>({...l,medicine:isMedicineLine(l.text),lineIndex:i})).filter(x=>x.medicine);
  const rows=[];
@@ -260,7 +262,7 @@ $('ocrBtn').onclick=async()=>{
  }finally{if(worker){await worker.terminate();worker=null;}$('ocrBtn').disabled=!cropReady;}
 };
 $('demoBtn').onclick=()=>{setDrugs(['BC24824100','AC136341G0','KC01011272','BC25427100','KC01107210','BC23770100','BC24131100']);$('ocrStatus').textContent='已載入先前測試清單（非即時 OCR）';};
-$('addManual').onclick=()=>{const v=$('manual').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!pattern.test(v)){alert('請輸入符合目前 10 碼格式的健保碼');return;}if(!drugs.some(d=>d.code===v))drugs.push({code:v,name:'人工新增／藥名待確認',confirmed:true});$('manual').value='';drawList();};
+$('addManual').onclick=()=>{const v=$('manual').value.trim().toUpperCase();if(!pattern.test(v)){alert('請輸入完整 10 碼健保碼：必須以 A、B 或 N 開頭，且不可含有前綴或其他字元。');return;}if(!drugs.some(d=>d.code===v))drugs.push({code:v,name:'人工新增／藥名待確認',confirmed:true});$('manual').value='';drawList();};
 $('startReview').onclick=()=>{$('reviewCard').classList.remove('hidden');current=0;renderReview();$('reviewCard').scrollIntoView({behavior:'smooth'});};
 $('prev').onclick=()=>{if(current>0){current--;renderReview();}};
 $('next').onclick=()=>{if(current<drugs.length-1){current++;renderReview();}else{$('reviewCard').classList.add('hidden');$('listCard').scrollIntoView({behavior:'smooth'});}};
