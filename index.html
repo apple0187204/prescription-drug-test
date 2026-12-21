@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17324d">
-<title>處方藥品逐項核對｜V3.1 跨版型健保碼擷取測試版</title>
+<title>處方藥品逐項核對｜V3.2 跨版型健保碼擷取修正版</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;color:#17212b;background:#f3f6f8}
 *{box-sizing:border-box}body{margin:0}header{background:#17324d;color:white;padding:17px 16px}header h1{font-size:20px;margin:0 0 4px}header p{font-size:12px;color:#d8e3ec;margin:0}
@@ -32,7 +32,7 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
 </style>
 </head>
 <body>
-<header><h1>處方藥品逐項核對</h1><p>手機優先｜瀏覽器端 OCR｜V3.1｜PaddleOCR PP-OCRv5 跨版型藥品列與健保碼擷取測試版｜官方 NHIA／TFDA 資料核對</p></header>
+<header><h1>處方藥品逐項核對</h1><p>手機優先｜瀏覽器端 OCR｜V3.2｜PaddleOCR PP-OCRv5 跨版型健保碼擷取修正版｜官方 NHIA／TFDA 資料核對</p></header>
 <main>
 <section class="card" id="uploadCard">
 <h2>① 匯入處方簽</h2>
@@ -58,7 +58,7 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
 <div id="ocrStatus" class="muted" style="margin-top:8px">尚未選擇處方｜首次 OCR 需載入模型</div>
 <details id="ocrDebug" style="display:none;margin-top:10px">
  <summary style="cursor:pointer;color:#1769aa;font-size:13px">查看逐列辨識診斷（僅在本機顯示）</summary>
- <p class="muted">僅顯示框選區域內的 OCR 文字框、座標與辨識分數，供測試定位錯誤；內容只留在本機記憶體。V3.1 同時列出完整 OCR 原始文字框，不會任意從長字串中間切出十碼。</p>
+ <p class="muted">僅顯示框選區域內的 OCR 文字框、座標與辨識分數，供測試定位錯誤；內容只留在本機記憶體。V3.2 同時列出完整 OCR 原始文字框，不會任意從長字串中間切出十碼。</p>
  <pre id="ocrCandidates" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f8;padding:10px;border-radius:8px;font-size:12px"></pre>
 </details><div class="progress"><div class="bar" id="bar"></div></div>
 </section>
@@ -178,7 +178,7 @@ function makeCropCanvas(){
  }
  return c;
 }
-const codeRegex=/^[ABN][A-Z0][0-9]{6}[0-9G][0-9]$/;
+const codeRegex=/^[ABKN][A-Z0][0-9]{6}[0-9G][0-9]$/;
 function polyBox(poly){
  const pts=Array.isArray(poly)?poly:[];
  const xs=pts.map(p=>Array.isArray(p)?Number(p[0]):Number(p.x)).filter(Number.isFinite);
@@ -187,19 +187,35 @@ function polyBox(poly){
  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
  return {x0,y0,x1,y1,cx:(x0+x1)/2,cy:(y0+y1)/2,w:x1-x0,h:y1-y0};
 }
+function normalizeCodeCandidate(s){
+ return String(s||'').toUpperCase();
+}
 function isMedicineLine(t){
- const s=String(t||'').replace(/\s+/g,' ').trim();
- if(!/[A-Za-z]{3,}/.test(s))return false;
+ const raw=String(t||'').trim();
+ const s=raw.replace(/\s+/g,' ').trim();
+ if(!s || !/[A-Za-z\u4e00-\u9fff]{3,}/.test(s))return false;
+
+ // Exclude quantity / package fragments commonly found in dosage columns.
+ if(/^\s*\d+(?:\.\d+)?\s*(?:CAPS?|CAPSULES?|TABS?|TABLETS?|PCS?|PC|BOX|PKG|BOTTLES?|BOT|包|顆|粒|錠|瓶)\s*$/i.test(s))return false;
+ if(/^\s*\d+(?:\.\d+)?\s*(?:MG|MCG|G|ML|ML\/|MG\/)\s*$/i.test(s))return false;
+ if(/^\s*(?:顆粒劑|顆粒|錠劑|膠囊|注射液|口服液)\s*[\d.]+\s*(?:MG|MCG|G|ML).*/i.test(s))return false;
  if(/^(PO|PC|HS|QD|BID|TID|QID|IM|IV|SC|PRN|AC|PC)\b/i.test(s))return false;
- if(/\b(?:mg|mcg|μg|g|ml|mL|tab|cap|bot|tablet|capsule|solution|injection|film|coated|suspension|powder|inhaler|patch|sachet)\b/i.test(s))return true;
- // Also recognize medicine names with strength written as a ratio (e.g. EXFORGE 5/80)
- // or pharmacy product names without an explicit strength on the same OCR line.
- return /\b[A-Z][A-Z0-9-]{2,}\b/i.test(s) || /\b(?:cap|tab|inj|sol|syr)\b/i.test(s);
+
+ // A medicine line needs a plausible name token, not merely a strength or unit.
+ const hasLatinName=/[A-Za-z]{3,}/.test(s.replace(/\b(?:MG|MCG|ML|CAP|CAPS|TAB|TABS|PCS|PC|PKG|BOT|PO|HS|QD|BID|TID|QID|IM|IV|SC|PRN)\b/ig,' '));
+ const hasChineseName=/[\u4e00-\u9fff]{2,}/.test(s) &&
+   !/^(?:顆粒劑|顆粒|錠劑|膠囊|注射液|口服液)\s*[\d.]+\s*(?:MG|MCG|G|ML)/i.test(s);
+ const hasStrengthOrForm=/\b(?:mg|mcg|μg|g|ml|mL|tab|cap|bot|tablet|capsule|solution|injection|film|coated|suspension|powder|inhaler|patch|sachet)\b/i.test(s);
+ const hasProductName=/\b[A-Z][A-Z0-9-]{2,}\b/i.test(s);
+ return (hasLatinName || hasChineseName) && (hasStrengthOrForm || hasProductName);
 }
 function parsePaddleItems(items){
- // V3.1: keep every OCR box. Accept a code either as a complete standalone
- // token, or immediately after an explicit "健保碼" label in the same OCR box.
- // Never search arbitrary substrings or slide across a long string.
+ // V3.2:
+ // 1) Exact standalone 10-character code token.
+ // 2) Code immediately after explicit 健保碼 label.
+ // 3) Code at the very beginning of a text box, followed by whitespace or
+ //    an explicit separator, e.g. "BC24824100 1EXFORGE 5/80".
+ // No arbitrary substring extraction and no sliding-window matching.
  const lines=(items||[]).map((it,i)=>{
   const text=String(it.text||'').trim();
   const box=polyBox(it.poly||it.points||[]);
@@ -209,20 +225,31 @@ function parsePaddleItems(items){
  const codeCandidates=[];
  const rejectedLabelLines=[];
  for(const l of lines){
-  const standalone=l.text.toUpperCase();
-  if(codeRegex.test(standalone)){
-   codeCandidates.push({...l,code:standalone,source:'獨立完整文字框'});
-   continue;
-  }
-  const labelMatch=l.text.match(/健保碼([ABN][A-Z0][0-9]{6}[0-9G][0-9])/i);
-  if(labelMatch){
-   const code=labelMatch[1].toUpperCase();
-   if(codeRegex.test(code)){
-    codeCandidates.push({...l,code,source:'健保碼標籤後緊接十碼'});
+  const upper=normalizeCodeCandidate(l.text);
+  let code=null,source='';
+
+  if(codeRegex.test(upper)){
+   code=upper;
+   source='獨立完整文字框';
+  } else {
+   // Explicit label: only accept a code immediately following the label.
+   const labelMatch=l.text.match(/健保碼\s*([ABKN][A-Z0][0-9]{6}[0-9G][0-9])/i);
+   if(labelMatch && codeRegex.test(labelMatch[1].toUpperCase())){
+    code=labelMatch[1].toUpperCase();
+    source='健保碼標籤後緊接十碼';
+   } else {
+    // Prefix token: must begin at character 1 and be separated from following
+    // text by whitespace or a clear punctuation separator. Never search inside.
+    const prefixMatch=l.text.match(/^([ABKN][A-Z0][0-9]{6}[0-9G][0-9])(?=\s|[,，;；|｜:：])/i);
+    if(prefixMatch && codeRegex.test(prefixMatch[1].toUpperCase())){
+     code=prefixMatch[1].toUpperCase();
+     source='文字框開頭完整十碼';
+    }
    }
-  }else if(/健保碼/.test(l.text)){
-   rejectedLabelLines.push(l);
   }
+
+  if(code) codeCandidates.push({...l,code,source});
+  else if(/健保碼/.test(l.text)) rejectedLabelLines.push(l);
  }
 
  const meds=lines.filter(l=>isMedicineLine(l.text));
@@ -233,16 +260,15 @@ function parsePaddleItems(items){
    if(used.has(c.index))continue;
    const dy=Math.abs(c.box.cy-m.box.cy);
    const h=Math.max(1,m.box.h,c.box.h);
-   const maxDy=Math.min(105,Math.max(24,h*2.8+12));
+   const maxDy=Math.min(125,Math.max(26,h*3.2+14));
    if(dy>maxDy)continue;
 
-   // Horizontal distance is allowed for right-side reference-code columns,
-   // but vertical alignment must be close. Prefer same-row / same-line boxes.
    const xGap=Math.max(0,Math.max(m.box.x0-c.box.x1,c.box.x0-m.box.x1));
    const overlap=Math.max(0,Math.min(m.box.x1,c.box.x1)-Math.max(m.box.x0,c.box.x0));
    const overlapRatio=overlap/Math.max(1,Math.min(m.box.w,c.box.w));
    const cost=dy*2 + xGap*0.025 - overlapRatio*18 +
-     (c.source.includes('標籤')? -8:0);
+     (c.source.includes('標籤')?-8:0) +
+     (c.source.includes('開頭')?-5:0);
    if(cost<bestCost){bestCost=cost;best=c;}
   }
   if(best)used.add(best.index);
@@ -259,7 +285,6 @@ function parsePaddleItems(items){
   };
  });
 
- // Keep unpaired code candidates visible rather than silently discarding them.
  for(const c of codeCandidates){
   if(!used.has(c.index)){
    rows.push({
@@ -270,7 +295,6 @@ function parsePaddleItems(items){
    });
   }
  }
- // Label-present but malformed codes are surfaced as review rows for diagnosis.
  for(const l of rejectedLabelLines){
   rows.push({
    code:'',name:'健保碼標籤後方辨識不完整',
