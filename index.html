@@ -15,6 +15,7 @@ h2{font-size:16px;margin:0 0 10px}.muted{color:#667686;font-size:12px;line-heigh
 .file-picker input[type=file]{display:block!important;position:absolute;inset:0;width:100%;height:100%;opacity:0.01;cursor:pointer;font-size:100px;border:0;padding:0;margin:0}
 input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:12px;font-size:16px}
 .capture{display:block;text-align:center;border:2px dashed #9babb9;background:#f9fbfc;border-radius:13px;padding:22px 12px}.capture strong{display:block;margin:7px 0}.preview{display:none;width:100%;max-height:45vh;object-fit:contain;margin-top:12px;border-radius:10px;background:#edf1f4}
+#cropCanvas{max-width:100%}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.pill{display:inline-block;padding:4px 9px;border-radius:999px;background:#edf2f6;color:#4c6072;font-size:11px}.ok{background:#e4f5eb;color:#17683c}.warn{background:#fff1d6;color:#805600}.bad{background:#fde9e7;color:#96352f}
 .progress{height:7px;background:#e7edf2;border-radius:9px;overflow:hidden;margin-top:9px}.bar{height:100%;width:0;background:#258657}
 .item{border:1px solid #e0e7ec;border-radius:12px;padding:12px;margin-top:9px}.itemhead{display:flex;justify-content:space-between;gap:8px;align-items:center}.code{font-family:ui-monospace,monospace;font-size:16px;font-weight:750;letter-spacing:.3px}
@@ -31,11 +32,11 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
 </style>
 </head>
 <body>
-<header><h1>處方藥品逐項核對</h1><p>手機優先｜本機 OCR｜影像增強測試版｜官方 NHIA／TFDA 資料核對</p></header>
+<header><h1>處方藥品逐項核對</h1><p>手機優先｜本機 OCR｜藥品區域框選／逐列辨識測試版｜官方 NHIA／TFDA 資料核對</p></header>
 <main>
 <section class="card" id="uploadCard">
 <h2>① 匯入處方簽</h2>
-<p class="muted">將處方平放、光線充足，讓藥品欄與健保碼清晰入鏡。可選擇直接拍照，或從手機相簿挑選既有照片。</p>
+<p class="muted">拍照或選取整張處方後，先在預覽圖上框選藥品明細區域；系統只辨識框內文字，並嘗試將健保碼配對到相鄰藥名。</p>
 <div class="row">
  <label class="file-picker">📷 拍攝處方
   <input id="cameraFile" type="file" accept="image/*,.heic,.heif" capture="environment" aria-label="拍攝處方" onchange="handlePhotoInput(this)">
@@ -44,19 +45,27 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
   <input id="galleryFile" type="file" accept="image/*,.heic,.heif" aria-label="從相簿選照片" onchange="handlePhotoInput(this)">
  </label>
 </div>
-<img id="preview" class="preview" alt="處方預覽">
-<div class="row" style="margin-top:10px"><button class="btn" id="ocrBtn" disabled>開始辨識健保碼</button><button class="btn secondary" id="demoBtn">載入測試清單</button></div>
+<div id="cropWrap" class="hidden" style="margin-top:12px">
+ <p class="muted"><b>請框選藥品明細區域</b>：用手指或滑鼠拖曳，框住藥品序號、藥名及其下方健保碼。系統會自動分析框內各列，不必逐列裁切。</p>
+ <div id="cropStage" style="position:relative;width:100%;background:#17212b;border-radius:10px;overflow:hidden;touch-action:none">
+  <canvas id="cropCanvas" style="display:block;width:100%;height:auto;touch-action:none"></canvas>
+  <div id="cropShade" style="position:absolute;inset:0;pointer-events:none;border:2px solid #1769aa"></div>
+ </div>
+ <div class="row" style="margin-top:9px"><button class="btn secondary" id="resetCrop">重新框選</button><button class="btn" id="ocrBtn" disabled>辨識框選區域</button></div>
+ <p class="muted" id="cropHint">尚未框選區域。</p>
+</div>
+<div class="row" style="margin-top:10px"><button class="btn secondary" id="demoBtn">載入測試清單</button></div>
 <div id="ocrStatus" class="muted" style="margin-top:8px">尚未選擇處方</div>
 <details id="ocrDebug" style="display:none;margin-top:10px">
- <summary style="cursor:pointer;color:#1769aa;font-size:13px">查看 OCR 擷取到的候選片段（僅在本機顯示）</summary>
- <p class="muted">以下是 OCR 擷取的 10 字元片段，不是已確認的健保碼。請只在去識別化測試處方上查看；內容不會上傳或儲存。</p>
+ <summary style="cursor:pointer;color:#1769aa;font-size:13px">查看逐列辨識診斷（僅在本機顯示）</summary>
+ <p class="muted">僅顯示框選區域內的 OCR 行與位置，供測試定位錯誤；內容只留在本機記憶體。</p>
  <pre id="ocrCandidates" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f8;padding:10px;border-radius:8px;font-size:12px"></pre>
 </details><div class="progress"><div class="bar" id="bar"></div></div>
 </section>
 
 <section class="card" id="listCard">
 <div class="itemhead"><h2>② 辨識結果與順序確認</h2><span class="pill" id="countPill">0 項</span></div>
-<p class="muted">格式符合的健保碼仍須經 NHIA 官方資料驗證。模糊碼請先確認；不符合格式的材料代碼不會被當成藥品刪除，正式版會另列待確認。</p>
+<p class="muted">系統依框選區域內 OCR 文字行擷取健保碼，並嘗試配對前方藥名。辨識到的項目不代表完整處方項數；請核對每一列，並確認是否有漏列。</p>
 <div id="list"><p class="muted">上傳處方並執行辨識後，這裡會依處方順序列出項目。</p></div>
 <div class="row" style="margin-top:12px"><input id="manual" type="text" maxlength="10" placeholder="手動補入 10 碼健保碼"><button class="btn secondary" id="addManual">新增項目</button></div>
 </section>
@@ -70,7 +79,7 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
 <section class="card">
 <h2>官方資料來源與隱私</h2>
 <p class="muted">藥品身分以健保署 NHIA 官方資料核對；藥品外盒及外觀照片只接受 TFDA 官方資料。尚未完成官方資料串接時，不顯示未核實圖片。</p>
-<div class="notice">本機 OCR 只在瀏覽器辨識影像，不將原始處方送至 AI OCR 服務。此測試版不會自動連線 NHIA／TFDA，也不會把符合格式當成藥品已確認。正式上線仍需 HTTPS、官方資料介面及完整隱私測試。</div>
+<div class="notice">本機 OCR 只在瀏覽器辨識框選影像，不將原始處方送至 AI OCR 服務。此測試版不會自動連線 NHIA／TFDA，也不會把符合格式當成藥品已確認。正式上線仍需 HTTPS、官方資料介面及完整隱私測試。</div>
 </section>
 </main>
 <div class="fixedbar"><button class="btn secondary" id="backTop">回到處方</button><button class="btn" id="startReview" disabled>開始逐項核對</button></div>
@@ -82,90 +91,129 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
 const pattern=/^[A-Z][A-Z0][0-9]{6}[0-9G][0-9]$/;
 const $=id=>document.getElementById(id);
 let imageFile=null, worker=null, drugs=[], current=0, fuzzy=[];
+let sourceBitmap=null, cropRect=null, dragStart=null, cropReady=false;
+const cropCanvas=$('cropCanvas'), cropCtx=cropCanvas.getContext('2d');
 function useSelectedImage(file){
- if(!file){
-  $('ocrStatus').textContent='沒有收到照片檔案；請再選一次，或改用 Safari 開啟測試頁。';
-  return;
- }
- // iOS Photos may return HEIC/HEIF files with an empty or unusual MIME type.
+ if(!file){$('ocrStatus').textContent='沒有收到照片檔案；請再選一次，或改用 Safari 開啟測試頁。';return;}
  const name=(file.name||'').toLowerCase();
- const looksLikeImage=(file.type&&file.type.startsWith('image/')) ||
-   /\\.(jpe?g|png|gif|webp|heic|heif|tiff?)$/.test(name);
- if(!looksLikeImage){
-  $('ocrStatus').textContent='已收到檔案，但格式似乎不是圖片（'+(file.type||'未提供格式')+'）。請改選 JPG、PNG 或 HEIC 照片。';
-  return;
- }
+ const looksLikeImage=(file.type&&file.type.startsWith('image/')) || /\.(jpe?g|png|gif|webp|heic|heif|tiff?)$/.test(name);
+ if(!looksLikeImage){$('ocrStatus').textContent='檔案格式似乎不是圖片。請選 JPG、PNG 或可由 Safari 顯示的照片。';return;}
  imageFile=file;
- if($('preview').dataset.objectUrl)URL.revokeObjectURL($('preview').dataset.objectUrl);
- const objectUrl=URL.createObjectURL(imageFile);
- $('preview').src=objectUrl;
- $('preview').onload=()=>{$('ocrStatus').textContent='照片已匯入：'+(file.name||'手機照片')+'。可以開始辨識健保碼。';};
- $('preview').onerror=()=>{$('ocrStatus').textContent='已選取照片，但目前預覽環境無法顯示此格式。請先轉存為 JPG 或 PNG 再選取。';};
- $('preview').dataset.objectUrl=objectUrl;
- $('preview').style.display='block';
- $('ocrBtn').disabled=false;
- $('ocrStatus').textContent='已收到照片檔案，正在載入預覽…';
+ const url=URL.createObjectURL(file);
+ const img=new Image();
+ img.onload=()=>{
+  sourceBitmap=img;
+  const maxW=1100, scale=Math.min(1,maxW/img.naturalWidth);
+  cropCanvas.width=Math.round(img.naturalWidth*scale);
+  cropCanvas.height=Math.round(img.naturalHeight*scale);
+  cropCtx.clearRect(0,0,cropCanvas.width,cropCanvas.height);
+  cropCtx.drawImage(img,0,0,cropCanvas.width,cropCanvas.height);
+  cropRect=null;cropReady=false;
+  $('cropWrap').classList.remove('hidden');
+  $('ocrBtn').disabled=true;
+  $('cropHint').textContent='請在圖片上拖曳，框住所有藥品明細列。';
+  $('ocrStatus').textContent='照片已載入。請先框選藥品明細區域。';
+  drawCropOverlay();
+  URL.revokeObjectURL(url);
+ };
+ img.onerror=()=>{$('ocrStatus').textContent='無法讀取此照片格式，請改用 JPG 或 PNG。';URL.revokeObjectURL(url);};
+ img.src=url;
 }
-function handlePhotoInput(input){
- const file=input && input.files && input.files.length ? input.files[0] : null;
- useSelectedImage(file);
-}
+function handlePhotoInput(input){const file=input&&input.files&&input.files.length?input.files[0]:null;useSelectedImage(file);}
 window.handlePhotoInput=handlePhotoInput;
 ['cameraFile','galleryFile'].forEach(id=>{
- const el=$(id);
- el.addEventListener('input',()=>handlePhotoInput(el));
- el.addEventListener('change',()=>handlePhotoInput(el));
+ const el=$(id);el.addEventListener('input',()=>handlePhotoInput(el));el.addEventListener('change',()=>handlePhotoInput(el));
 });
-function scan(text){
- const exact=[], uncertain=[], seen=new Set();
- const allowed=[/[A-Z]/,/[A-Z0]/,/[0-9]/,/[0-9]/,/[0-9]/,/[0-9]/,/[0-9]/,/[0-9]/,/[0-9G]/,/[0-9]/];
- const alternatives={'O':['0'],'Q':['0'],'D':['0'],'I':['1'],'L':['1'],'S':['5'],'B':['8'],'Z':['2']};
- const lines=String(text||'').toUpperCase().split(/\\r?\\n/);
- const candidates=[];
- for(const line of lines){
-  // Keep line boundaries, but also test a compact version because OCR may insert spaces inside a code.
-  const chunks=line.match(/[A-Z0-9][A-Z0-9 \\t.-]{7,24}[A-Z0-9]/g)||[];
-  for(const chunk of chunks){
-   const compact=chunk.replace(/[^A-Z0-9]/g,'');
-   if(compact.length>=10 && compact.length<=14){
-    for(let i=0;i<=compact.length-10;i++)candidates.push(compact.slice(i,i+10));
-   }
+function drawCropOverlay(){
+ if(!sourceBitmap)return;
+ cropCtx.clearRect(0,0,cropCanvas.width,cropCanvas.height);
+ cropCtx.drawImage(sourceBitmap,0,0,cropCanvas.width,cropCanvas.height);
+ if(cropRect){
+  cropCtx.save();
+  cropCtx.fillStyle='rgba(0,0,0,.48)';
+  cropCtx.fillRect(0,0,cropCanvas.width,cropCanvas.height);
+  cropCtx.clearRect(cropRect.x,cropRect.y,cropRect.w,cropRect.h);
+  cropCtx.drawImage(sourceBitmap,
+   cropRect.x*(sourceBitmap.naturalWidth/cropCanvas.width),
+   cropRect.y*(sourceBitmap.naturalHeight/cropCanvas.height),
+   cropRect.w*(sourceBitmap.naturalWidth/cropCanvas.width),
+   cropRect.h*(sourceBitmap.naturalHeight/cropCanvas.height),
+   cropRect.x,cropRect.y,cropRect.w,cropRect.h);
+  cropCtx.strokeStyle='#20a36b';cropCtx.lineWidth=Math.max(3,cropCanvas.width/300);cropCtx.strokeRect(cropRect.x,cropRect.y,cropRect.w,cropRect.h);
+  cropCtx.restore();
+ }
+}
+function canvasPoint(e){
+ const r=cropCanvas.getBoundingClientRect();
+ return {x:(e.clientX-r.left)*(cropCanvas.width/r.width),y:(e.clientY-r.top)*(cropCanvas.height/r.height)};
+}
+cropCanvas.addEventListener('pointerdown',e=>{
+ if(!sourceBitmap)return;e.preventDefault();cropCanvas.setPointerCapture(e.pointerId);
+ dragStart=canvasPoint(e);cropRect={x:dragStart.x,y:dragStart.y,w:0,h:0};cropReady=false;$('ocrBtn').disabled=true;drawCropOverlay();
+});
+cropCanvas.addEventListener('pointermove',e=>{
+ if(!dragStart)return;e.preventDefault();const p=canvasPoint(e);
+ cropRect={x:Math.min(dragStart.x,p.x),y:Math.min(dragStart.y,p.y),w:Math.abs(p.x-dragStart.x),h:Math.abs(p.y-dragStart.y)};
+ drawCropOverlay();
+});
+function finishCrop(){
+ if(!dragStart)return;dragStart=null;
+ if(!cropRect||cropRect.w<30||cropRect.h<25){cropRect=null;drawCropOverlay();$('cropHint').textContent='框選範圍太小，請重新拖曳。';return;}
+ cropReady=true;$('ocrBtn').disabled=false;
+ $('cropHint').textContent='已框選區域。若包含所有藥品列，按「辨識框選區域」。';
+}
+cropCanvas.addEventListener('pointerup',finishCrop);
+cropCanvas.addEventListener('pointercancel',finishCrop);
+$('resetCrop').onclick=()=>{cropRect=null;cropReady=false;$('ocrBtn').disabled=true;drawCropOverlay();$('cropHint').textContent='請重新框選藥品明細區域。';};
+function makeCropCanvas(){
+ if(!cropReady||!cropRect)throw new Error('請先框選藥品明細區域');
+ const sx=sourceBitmap.naturalWidth/cropCanvas.width, sy=sourceBitmap.naturalHeight/cropCanvas.height;
+ const c=document.createElement('canvas');
+ c.width=Math.round(cropRect.w*sx);c.height=Math.round(cropRect.h*sy);
+ const ctx=c.getContext('2d',{willReadFrequently:true});
+ ctx.drawImage(sourceBitmap,cropRect.x*sx,cropRect.y*sy,cropRect.w*sx,cropRect.h*sy,0,0,c.width,c.height);
+ // Upscale small text without aggressive contrast alteration.
+ const scale=Math.min(2.5,Math.max(1,1800/Math.max(c.width,c.height)));
+ if(scale>1){
+  const up=document.createElement('canvas');up.width=Math.round(c.width*scale);up.height=Math.round(c.height*scale);
+  up.getContext('2d').drawImage(c,0,0,up.width,up.height);return up;
+ }
+ return c;
+}
+const codeRegex=/^[A-Z][A-Z0][0-9]{6}[0-9G][0-9]$/;
+function normalizeCodeText(s){
+ return String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+}
+function parseRows(ocrData){
+ const lines=(ocrData.lines||[]).map((l,i)=>({text:(l.text||'').trim(),bbox:l.bbox||{},conf:l.confidence??null,index:i}))
+  .filter(x=>x.text);
+ const isMedicineLine=t=>/[A-Za-z]{3,}/.test(t) && (/(\d+(?:\.\d+)?\s*(?:mcg|μg|mg|g|ml|mL|tab|cap|bot|tablet|capsule))/i.test(t) || /\/(?:tab|cap|bot)/i.test(t));
+ const extractCode=t=>{
+  const tokens=String(t||'').toUpperCase().match(/[A-Z0-9]{10}/g)||[];
+  return tokens.find(t=>codeRegex.test(t)) || null;
+ };
+ const medicineLines=lines.map((l,i)=>({...l,medicine:isMedicineLine(l.text),lineIndex:i})).filter(x=>x.medicine);
+ const rows=[];
+ for(const m of medicineLines){
+  let code=extractCode(m.text), codeLine=code?m:null;
+  if(!code){
+   const next=lines.filter(l=>l.index>m.index && l.index<=m.index+3);
+   for(const candidate of next){const found=extractCode(candidate.text);if(found){code=found;codeLine=candidate;break;}}
   }
-  const tokens=line.match(/[A-Z0-9]{8,14}/g)||[];
-  candidates.push(...tokens.filter(x=>x.length===10));
+  rows.push({code:code||'',name:m.text,raw:codeLine?codeLine.text:'未辨識到相鄰健保碼',confidence:codeLine?codeLine.conf:null});
  }
- for(const raw of candidates){
-  if(seen.has(raw))continue; seen.add(raw);
-  if(pattern.test(raw)){if(!exact.includes(raw))exact.push(raw);continue;}
-  let bad=[];for(let i=0;i<10;i++)if(!allowed[i].test(raw[i]))bad.push(i);
-  // Only propose one-character corrections; never silently auto-correct a code.
-  if(bad.length===1){let i=bad[0];for(const c of (alternatives[raw[i]]||[])){let candidate=raw.slice(0,i)+c+raw.slice(i+1);if(pattern.test(candidate))uncertain.push({raw,candidate,position:i+1});}}
+ // If the OCR failed to identify medicine-name lines, retain any standalone valid codes as unresolved rows.
+ if(!rows.length){
+  for(const l of lines){const code=extractCode(l.text);if(code)rows.push({code,name:'藥名待確認',raw:l.text,confidence:l.conf});}
  }
- return {exact,uncertain,candidateCount:seen.size,candidateSamples:[...seen].slice(0,30)};
+ return {lines,rows};
 }
-async function makeEnhancedImage(file){
- const bitmap=await createImageBitmap(file);
- const scale=Math.min(3,Math.max(1.5,2400/Math.max(bitmap.width,bitmap.height)));
- const canvas=document.createElement('canvas');
- canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
- const ctx=canvas.getContext('2d',{willReadFrequently:true});
- ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
- const frame=ctx.getImageData(0,0,canvas.width,canvas.height);
- const d=frame.data;
- for(let i=0;i<d.length;i+=4){
-  const gray=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];
-  const contrast=Math.max(0,Math.min(255,(gray-128)*1.45+128));
-  d[i]=d[i+1]=d[i+2]=contrast;
- }
- ctx.putImageData(frame,0,0);
- if(bitmap.close)bitmap.close();
- return canvas;
-}
+function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function drawList(){
  $('countPill').textContent=drugs.length+' 項';
  $('startReview').disabled=!drugs.length;
  if(!drugs.length){$('list').innerHTML='<p class="muted">尚無辨識項目。</p>';return;}
- $('list').innerHTML=drugs.map((d,i)=>`<div class="item"><div class="itemhead"><b>${String(i+1).padStart(2,'0')}｜${d.code}</b><span class="pill ${d.confirmed?'ok':d.fuzzy?'warn':'warn'}">${d.confirmed?'使用者已確認':d.fuzzy?'候選待確認':'格式符合／待官方驗證'}</span></div>${d.fuzzy?`<p class="muted">原始辨識：${d.raw}</p><button class="btn secondary" style="width:100%;margin-top:7px" onclick="confirmCode(${i})">確認候選碼</button>`:''}</div>`).join('');
+ $('list').innerHTML=drugs.map((d,i)=>`<div class="item"><div class="itemhead"><b>${String(i+1).padStart(2,'0')}｜${escapeHtml(d.name||'藥名待確認')}</b><span class="pill ${d.confirmed?'ok':'warn'}">${d.confirmed?'使用者已確認':'待人工確認'}</span></div><p class="code" style="margin-top:7px">${escapeHtml(d.code||'未辨識到健保碼')}</p><p class="muted">OCR 原始行：${escapeHtml(d.raw||'人工輸入')}${d.confidence!==null&&d.confidence!==undefined?'｜辨識信心值 '+Math.round(d.confidence)+'%':''}</p><button class="btn secondary" style="width:100%;margin-top:7px" onclick="confirmCode(${i})">人工確認此項</button></div>`).join('');
 }
 window.confirmCode=i=>{drugs[i].confirmed=true;drugs[i].fuzzy=false;drawList();};
 function renderReview(){
@@ -173,7 +221,7 @@ function renderReview(){
  const d=drugs[current];
  $('stepCount').textContent=`第 ${current+1} / ${drugs.length} 項`;
  $('reviewContent').innerHTML=`<div class="itemhead"><span class="pill">處方順序 ${current+1}</span><span class="pill warn">尚待官方資料核對</span></div>
- <div class="bigcode">${d.code}</div><p class="muted">健保碼格式：${pattern.test(d.code)?'符合':'不符合'}｜NHIA：尚未連線驗證｜TFDA：尚未取得對應圖檔</p>
+ <h3 style="margin:12px 0 4px">${escapeHtml(d.name||'藥名待確認')}</h3><div class="bigcode">${escapeHtml(d.code||'健保碼待確認')}</div><p class="muted">健保碼格式：${pattern.test(d.code)?'符合':'不符合'}｜NHIA：尚未連線驗證｜TFDA：尚未取得對應圖檔</p>
  <div class="photoGrid">
   <div class="photo"><div><b>外盒</b>官方圖片尚未串接</div></div>
   <div class="photo"><div><b>錠劑／劑型</b>官方圖片尚未串接</div></div>
@@ -184,52 +232,35 @@ function renderReview(){
 }
 function setDrugs(codes){drugs=codes.map(code=>({code,confirmed:false,fuzzy:false}));current=0;drawList();}
 $('ocrBtn').onclick=async()=>{
- if(!imageFile)return;
+ if(!cropReady)return;
  if(!window.Tesseract){$('ocrStatus').textContent='OCR 引擎未載入；請確認網路後重新整理';return;}
  $('ocrBtn').disabled=true;
  try{
+  $('ocrStatus').textContent='正在準備框選區域…';
+  const cropped=makeCropCanvas();
   $('ocrStatus').textContent='正在啟動本機 OCR…';
   worker=await Tesseract.createWorker('eng',1,{
    workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/worker.min.js',
    corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5',
    langPath:'https://tessdata.projectnaptha.com/4.0.0',
    workerBlobURL:true,
-   logger:m=>{if(m.status==='recognizing text'){$('bar').style.width=Math.round(m.progress*100)+'%';$('ocrStatus').textContent='本機辨識 '+Math.round(m.progress*100)+'%';}else if(m.status)$('ocrStatus').textContent='OCR 初始化：'+m.status;}
+   logger:m=>{if(m.status==='recognizing text'){$('bar').style.width=Math.round(m.progress*100)+'%';$('ocrStatus').textContent='框選區域辨識 '+Math.round(m.progress*100)+'%';}else if(m.status)$('ocrStatus').textContent='OCR 初始化：'+m.status;}
   });
-  await worker.setParameters({
-   tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
-   preserve_interword_spaces:'1',
-   tessedit_pageseg_mode:'6'
-  });
-  $('ocrStatus').textContent='正在放大及改善圖片對比…';
-  let enhanced;
-  try{enhanced=await makeEnhancedImage(imageFile);}catch(e){enhanced=imageFile;}
-  $('ocrStatus').textContent='正在辨識原圖及增強圖片…';
-  const first=await worker.recognize(imageFile);
-  const second=await worker.recognize(enhanced);
-  // Keep OCR text in memory only; never display, upload, or persist the full OCR text.
-  const text1=first.data.text||'', text2=second.data.text||'';
-  const found1=scan(text1), found2=scan(text2);
-  const exact=[...new Set([...found1.exact,...found2.exact])];
-  const uncertain=[...new Map([...found1.uncertain,...found2.uncertain].map(x=>[x.candidate,x])).values()];
-  setDrugs(exact);
-  fuzzy=uncertain;
-  fuzzy.forEach(x=>{if(!drugs.some(d=>d.code===x.candidate))drugs.push({code:x.candidate,raw:x.raw,fuzzy:true,confirmed:false});});
-  drawList();
-  const chars=Math.max(text1.length,text2.length);
-  const candidateCount=Math.max(found1.candidateCount,found2.candidateCount);
-  const samples=[...new Set([...found1.candidateSamples,...found2.candidateSamples])].slice(0,30);
+  await worker.setParameters({preserve_interword_spaces:'1',tessedit_pageseg_mode:'6'});
+  const result=await worker.recognize(cropped);
+  const parsed=parseRows(result.data||{});
+  drugs=parsed.rows.map(r=>({code:r.code,name:r.name,raw:r.raw,confirmed:false,fuzzy:false,confidence:r.confidence}));
+  current=0;drawList();
   $('ocrDebug').style.display='block';
-  $('ocrCandidates').textContent=samples.length?samples.map((x,i)=>`${String(i+1).padStart(2,'0')}. ${x}`).join('\\n'):'沒有擷取到 10 字元片段。';
-  $('ocrStatus').textContent=`完成：讀取到約 ${chars} 個文字字元，找到 ${candidateCount} 組可能的代碼片段；其中 ${exact.length} 組符合格式、${uncertain.length} 組為模糊候選。尚未經官方驗證。`;
+  $('ocrCandidates').textContent=parsed.lines.map((l,i)=>`${String(i+1).padStart(2,'0')}. ${l.text}  [y:${Math.round(l.bbox.y0||0)}-${Math.round(l.bbox.y1||0)}]`).join('\\n')||'框選區域內沒有辨識到文字。';
+  $('ocrStatus').textContent=`完成：框選區域辨識到 ${parsed.lines.length} 行文字，辨識到 ${drugs.length} 列可能的藥品，其中 ${drugs.filter(d=>d.code).length} 列擷取到符合格式的健保碼。仍須人工確認是否有漏列及 NHIA 官方驗證。`;
+  if(!drugs.length)$('list').innerHTML='<p class="muted">目前沒有擷取到符合格式的健保碼。請檢查框選範圍是否包含藥名下方的健保碼；可重新框選，或由藥師人工補入。</p>';
  }catch(err){
-  const message=err&&err.message?err.message:String(err);
-  $('ocrStatus').textContent='OCR 啟動失敗：'+message+'。若仍出現 Worker／跨來源錯誤，可能是目前預覽環境的安全政策限制；請改用 HTTPS 網址部署測試。';
- }
- finally{if(worker){await worker.terminate();worker=null;}$('ocrBtn').disabled=false;}
+  $('ocrStatus').textContent='辨識失敗：'+(err&&err.message?err.message:String(err));
+ }finally{if(worker){await worker.terminate();worker=null;}$('ocrBtn').disabled=!cropReady;}
 };
 $('demoBtn').onclick=()=>{setDrugs(['BC24824100','AC136341G0','KC01011272','BC25427100','KC01107210','BC23770100','BC24131100']);$('ocrStatus').textContent='已載入先前測試清單（非即時 OCR）';};
-$('addManual').onclick=()=>{const v=$('manual').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!pattern.test(v)){alert('請輸入符合目前 10 碼格式的健保碼');return;}if(!drugs.some(d=>d.code===v))drugs.push({code:v,confirmed:true});$('manual').value='';drawList();};
+$('addManual').onclick=()=>{const v=$('manual').value.toUpperCase().replace(/[^A-Z0-9]/g,'');if(!pattern.test(v)){alert('請輸入符合目前 10 碼格式的健保碼');return;}if(!drugs.some(d=>d.code===v))drugs.push({code:v,name:'人工新增／藥名待確認',confirmed:true});$('manual').value='';drawList();};
 $('startReview').onclick=()=>{$('reviewCard').classList.remove('hidden');current=0;renderReview();$('reviewCard').scrollIntoView({behavior:'smooth'});};
 $('prev').onclick=()=>{if(current>0){current--;renderReview();}};
 $('next').onclick=()=>{if(current<drugs.length-1){current++;renderReview();}else{$('reviewCard').classList.add('hidden');$('listCard').scrollIntoView({behavior:'smooth'});}};
