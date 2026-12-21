@@ -31,7 +31,7 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
 </style>
 </head>
 <body>
-<header><h1>處方藥品逐項核對</h1><p>手機優先｜本機 OCR｜官方 NHIA／TFDA 資料核對</p></header>
+<header><h1>處方藥品逐項核對</h1><p>手機優先｜本機 OCR｜影像增強測試版｜官方 NHIA／TFDA 資料核對</p></header>
 <main>
 <section class="card" id="uploadCard">
 <h2>① 匯入處方簽</h2>
@@ -112,17 +112,49 @@ window.handlePhotoInput=handlePhotoInput;
  el.addEventListener('change',()=>handlePhotoInput(el));
 });
 function scan(text){
- const tokens=(text.toUpperCase().match(/[A-Z0-9]{8,12}/g)||[]);
- const exact=[], uncertain=[];
+ const exact=[], uncertain=[], seen=new Set();
  const allowed=[/[A-Z]/,/[A-Z0]/,/[0-9]/,/[0-9]/,/[0-9]/,/[0-9]/,/[0-9]/,/[0-9]/,/[0-9G]/,/[0-9]/];
  const alternatives={'O':['0'],'Q':['0'],'D':['0'],'I':['1'],'L':['1'],'S':['5'],'B':['8'],'Z':['2']};
- for(const raw of tokens){
-  if(raw.length!==10)continue;
+ const lines=String(text||'').toUpperCase().split(/\\r?\\n/);
+ const candidates=[];
+ for(const line of lines){
+  // Keep line boundaries, but also test a compact version because OCR may insert spaces inside a code.
+  const chunks=line.match(/[A-Z0-9][A-Z0-9 \\t.-]{7,24}[A-Z0-9]/g)||[];
+  for(const chunk of chunks){
+   const compact=chunk.replace(/[^A-Z0-9]/g,'');
+   if(compact.length>=10 && compact.length<=14){
+    for(let i=0;i<=compact.length-10;i++)candidates.push(compact.slice(i,i+10));
+   }
+  }
+  const tokens=line.match(/[A-Z0-9]{8,14}/g)||[];
+  candidates.push(...tokens.filter(x=>x.length===10));
+ }
+ for(const raw of candidates){
+  if(seen.has(raw))continue; seen.add(raw);
   if(pattern.test(raw)){if(!exact.includes(raw))exact.push(raw);continue;}
   let bad=[];for(let i=0;i<10;i++)if(!allowed[i].test(raw[i]))bad.push(i);
+  // Only propose one-character corrections; never silently auto-correct a code.
   if(bad.length===1){let i=bad[0];for(const c of (alternatives[raw[i]]||[])){let candidate=raw.slice(0,i)+c+raw.slice(i+1);if(pattern.test(candidate))uncertain.push({raw,candidate,position:i+1});}}
  }
- return {exact,uncertain};
+ return {exact,uncertain,candidateCount:seen.size};
+}
+async function makeEnhancedImage(file){
+ const bitmap=await createImageBitmap(file);
+ const scale=Math.min(3,Math.max(1.5,2400/Math.max(bitmap.width,bitmap.height)));
+ const canvas=document.createElement('canvas');
+ canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
+ const ctx=canvas.getContext('2d',{willReadFrequently:true});
+ ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+ const frame=ctx.getImageData(0,0,canvas.width,canvas.height);
+ const d=frame.data;
+ for(let i=0;i<d.length;i+=4){
+  const gray=0.299*d[i]+0.587*d[i+1]+0.114*d[i+2];
+  const contrast=Math.max(0,Math.min(255,(gray-128)*1.45+128));
+  d[i]=d[i+1]=d[i+2]=contrast;
+ }
+ ctx.putImageData(frame,0,0);
+ if(bitmap.close)bitmap.close();
+ return canvas;
 }
 function drawList(){
  $('countPill').textContent=drugs.length+' 項';
@@ -159,14 +191,29 @@ $('ocrBtn').onclick=async()=>{
    workerBlobURL:true,
    logger:m=>{if(m.status==='recognizing text'){$('bar').style.width=Math.round(m.progress*100)+'%';$('ocrStatus').textContent='本機辨識 '+Math.round(m.progress*100)+'%';}else if(m.status)$('ocrStatus').textContent='OCR 初始化：'+m.status;}
   });
-  const result=await worker.recognize(imageFile);
-  // Do not render or persist full OCR text; retain only candidate codes.
-  const found=scan(result.data.text||'');
-  setDrugs(found.exact);
-  fuzzy=found.uncertain;
+  await worker.setParameters({
+   tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789',
+   preserve_interword_spaces:'1',
+   tessedit_pageseg_mode:'6'
+  });
+  $('ocrStatus').textContent='正在放大及改善圖片對比…';
+  let enhanced;
+  try{enhanced=await makeEnhancedImage(imageFile);}catch(e){enhanced=imageFile;}
+  $('ocrStatus').textContent='正在辨識原圖及增強圖片…';
+  const first=await worker.recognize(imageFile);
+  const second=await worker.recognize(enhanced);
+  // Keep OCR text in memory only; never display, upload, or persist the full OCR text.
+  const text1=first.data.text||'', text2=second.data.text||'';
+  const found1=scan(text1), found2=scan(text2);
+  const exact=[...new Set([...found1.exact,...found2.exact])];
+  const uncertain=[...new Map([...found1.uncertain,...found2.uncertain].map(x=>[x.candidate,x])).values()];
+  setDrugs(exact);
+  fuzzy=uncertain;
   fuzzy.forEach(x=>{if(!drugs.some(d=>d.code===x.candidate))drugs.push({code:x.candidate,raw:x.raw,fuzzy:true,confirmed:false});});
   drawList();
-  $('ocrStatus').textContent=`完成：${found.exact.length} 組格式符合，${found.uncertain.length} 組模糊候選。尚未經官方驗證。`;
+  const chars=Math.max(text1.length,text2.length);
+  const candidateCount=Math.max(found1.candidateCount,found2.candidateCount);
+  $('ocrStatus').textContent=`完成：讀取到約 ${chars} 個文字字元，找到 ${candidateCount} 組可能的代碼片段；其中 ${exact.length} 組符合格式、${uncertain.length} 組為模糊候選。尚未經官方驗證。`;
  }catch(err){
   const message=err&&err.message?err.message:String(err);
   $('ocrStatus').textContent='OCR 啟動失敗：'+message+'。若仍出現 Worker／跨來源錯誤，可能是目前預覽環境的安全政策限制；請改用 HTTPS 網址部署測試。';
