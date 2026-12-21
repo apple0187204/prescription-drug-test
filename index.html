@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#17324d">
-<title>處方藥品逐項核對｜V3.2 跨版型健保碼擷取修正版</title>
+<title>處方藥品逐項核對｜V3.3 純健保碼格式掃描版</title>
 <style>
 :root{font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;color:#17212b;background:#f3f6f8}
 *{box-sizing:border-box}body{margin:0}header{background:#17324d;color:white;padding:17px 16px}header h1{font-size:20px;margin:0 0 4px}header p{font-size:12px;color:#d8e3ec;margin:0}
@@ -32,11 +32,11 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
 </style>
 </head>
 <body>
-<header><h1>處方藥品逐項核對</h1><p>手機優先｜瀏覽器端 OCR｜V3.2｜PaddleOCR PP-OCRv5 跨版型健保碼擷取修正版｜官方 NHIA／TFDA 資料核對</p></header>
+<header><h1>處方藥品逐項核對</h1><p>手機優先｜瀏覽器端 OCR｜V3.3｜PaddleOCR PP-OCRv5 純健保碼格式掃描版｜官方 NHIA／TFDA 資料核對</p></header>
 <main>
 <section class="card" id="uploadCard">
 <h2>① 匯入處方簽</h2>
-<p class="muted">拍照或選取整張處方後，先在預覽圖上框選藥品明細區域；系統只辨識框內文字，並嘗試將健保碼配對到相鄰藥名。</p>
+<p class="muted">拍照或選取處方後，框選需要辨識的區域。系統只掃描符合十碼規則的健保碼候選，不辨識藥名、數量或藥品項目。</p>
 <div class="row">
  <label class="file-picker">📷 拍攝處方
   <input id="cameraFile" type="file" accept="image/*,.heic,.heif" capture="environment" aria-label="拍攝處方" onchange="handlePhotoInput(this)">
@@ -57,15 +57,15 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
 <div class="row" style="margin-top:10px"><button class="btn secondary" id="demoBtn">載入測試清單</button></div>
 <div id="ocrStatus" class="muted" style="margin-top:8px">尚未選擇處方｜首次 OCR 需載入模型</div>
 <details id="ocrDebug" style="display:none;margin-top:10px">
- <summary style="cursor:pointer;color:#1769aa;font-size:13px">查看逐列辨識診斷（僅在本機顯示）</summary>
- <p class="muted">僅顯示框選區域內的 OCR 文字框、座標與辨識分數，供測試定位錯誤；內容只留在本機記憶體。V3.2 同時列出完整 OCR 原始文字框，不會任意從長字串中間切出十碼。</p>
+ <summary style="cursor:pointer;color:#1769aa;font-size:13px">查看 OCR 文字框與健保碼擷取診斷（僅在本機顯示）</summary>
+ <p class="muted">僅顯示框選區域內的 OCR 文字框、座標與辨識分數，顯示 OCR 原始文字框、座標、信心分數及擷取來源；內容只留在本機記憶體。系統不分析藥名或數量。</p>
  <pre id="ocrCandidates" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f8;padding:10px;border-radius:8px;font-size:12px"></pre>
 </details><div class="progress"><div class="bar" id="bar"></div></div>
 </section>
 
 <section class="card" id="listCard">
 <div class="itemhead"><h2>② 辨識結果與順序確認</h2><span class="pill" id="countPill">0 項</span></div>
-<p class="muted">不依賴固定醫院版型；支援代碼在藥名前方、標籤黏連及表格右側欄位。辨識到的項目不代表完整處方項數；請核對每一列，並確認是否有漏列。</p>
+<p class="muted">不依賴醫院版型，不分析藥名或數量；只依健保碼格式擷取候選。相同代碼會合併顯示，請人工確認每筆候選。</p>
 <div id="list"><p class="muted">上傳處方並執行辨識後，這裡會依處方順序列出項目。</p></div>
 <div class="row" style="margin-top:12px"><input id="manual" type="text" maxlength="10" placeholder="手動補入 10 碼健保碼"><button class="btn secondary" id="addManual">新增項目</button></div>
 </section>
@@ -85,7 +85,7 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
 <div class="fixedbar"><button class="btn secondary" id="backTop">回到處方</button><button class="btn" id="startReview" disabled>開始逐項核對</button></div>
 
 <script type="module">
-const pattern=/^[ABN][A-Z0][0-9]{6}[0-9G][0-9]$/;
+const pattern=/^[ABKNX][ABCD0][0-9]{5}[1-5][A-Z0-9]{2}$/;
 const $=id=>document.getElementById(id);
 let imageFile=null, ocrEngine=null, drugs=[], current=0, fuzzy=[];
 let paddleModulePromise=null;
@@ -178,7 +178,7 @@ function makeCropCanvas(){
  }
  return c;
 }
-const codeRegex=/^[ABKN][A-Z0][0-9]{6}[0-9G][0-9]$/;
+const codeRegex=/[ABKNX][ABCD0][0-9]{5}[1-5][A-Z0-9]{2}/g;
 function polyBox(poly){
  const pts=Array.isArray(poly)?poly:[];
  const xs=pts.map(p=>Array.isArray(p)?Number(p[0]):Number(p.x)).filter(Number.isFinite);
@@ -187,124 +187,87 @@ function polyBox(poly){
  const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
  return {x0,y0,x1,y1,cx:(x0+x1)/2,cy:(y0+y1)/2,w:x1-x0,h:y1-y0};
 }
-function normalizeCodeCandidate(s){
- return String(s||'').toUpperCase();
-}
-function isMedicineLine(t){
- const raw=String(t||'').trim();
- const s=raw.replace(/\s+/g,' ').trim();
- if(!s || !/[A-Za-z\u4e00-\u9fff]{3,}/.test(s))return false;
-
- // Exclude quantity / package fragments commonly found in dosage columns.
- if(/^\s*\d+(?:\.\d+)?\s*(?:CAPS?|CAPSULES?|TABS?|TABLETS?|PCS?|PC|BOX|PKG|BOTTLES?|BOT|包|顆|粒|錠|瓶)\s*$/i.test(s))return false;
- if(/^\s*\d+(?:\.\d+)?\s*(?:MG|MCG|G|ML|ML\/|MG\/)\s*$/i.test(s))return false;
- if(/^\s*(?:顆粒劑|顆粒|錠劑|膠囊|注射液|口服液)\s*[\d.]+\s*(?:MG|MCG|G|ML).*/i.test(s))return false;
- if(/^(PO|PC|HS|QD|BID|TID|QID|IM|IV|SC|PRN|AC|PC)\b/i.test(s))return false;
-
- // A medicine line needs a plausible name token, not merely a strength or unit.
- const hasLatinName=/[A-Za-z]{3,}/.test(s.replace(/\b(?:MG|MCG|ML|CAP|CAPS|TAB|TABS|PCS|PC|PKG|BOT|PO|HS|QD|BID|TID|QID|IM|IV|SC|PRN)\b/ig,' '));
- const hasChineseName=/[\u4e00-\u9fff]{2,}/.test(s) &&
-   !/^(?:顆粒劑|顆粒|錠劑|膠囊|注射液|口服液)\s*[\d.]+\s*(?:MG|MCG|G|ML)/i.test(s);
- const hasStrengthOrForm=/\b(?:mg|mcg|μg|g|ml|mL|tab|cap|bot|tablet|capsule|solution|injection|film|coated|suspension|powder|inhaler|patch|sachet)\b/i.test(s);
- const hasProductName=/\b[A-Z][A-Z0-9-]{2,}\b/i.test(s);
- return (hasLatinName || hasChineseName) && (hasStrengthOrForm || hasProductName);
+function scanCodes(text){
+ const s=String(text||'').toUpperCase();
+ const re=new RegExp(codeRegex.source,'g');
+ return [...s.matchAll(re)].map(m=>({code:m[0],start:m.index,end:m.index+m[0].length}));
 }
 function parsePaddleItems(items){
- // V3.2:
- // 1) Exact standalone 10-character code token.
- // 2) Code immediately after explicit 健保碼 label.
- // 3) Code at the very beginning of a text box, followed by whitespace or
- //    an explicit separator, e.g. "BC24824100 1EXFORGE 5/80".
- // No arbitrary substring extraction and no sliding-window matching.
+ // V3.3 deliberately does not classify medicine names, dosage or quantities.
+ // Scan every OCR string for the user's 10-character code signature.
+ // Also join nearby OCR boxes on the same visual line to recover split codes.
  const lines=(items||[]).map((it,i)=>{
   const text=String(it.text||'').trim();
   const box=polyBox(it.poly||it.points||[]);
   return {text,box,score:typeof it.score==='number'?it.score:null,index:i};
  }).filter(x=>x.text).sort((a,b)=>a.box.cy-b.box.cy || a.box.cx-b.box.cx);
 
- const codeCandidates=[];
- const rejectedLabelLines=[];
+ const found=[];
+ const add=(code,source,raw,box,score,indices)=>{
+  if(!code||!pattern.test(code))return;
+  found.push({code,source,raw,box,score,indices:indices||[]});
+ };
+
+ // Scan within each OCR text box, including codes embedded in longer strings.
  for(const l of lines){
-  const upper=normalizeCodeCandidate(l.text);
-  let code=null,source='';
-
-  if(codeRegex.test(upper)){
-   code=upper;
-   source='獨立完整文字框';
-  } else {
-   // Explicit label: only accept a code immediately following the label.
-   const labelMatch=l.text.match(/健保碼\s*([ABKN][A-Z0][0-9]{6}[0-9G][0-9])/i);
-   if(labelMatch && codeRegex.test(labelMatch[1].toUpperCase())){
-    code=labelMatch[1].toUpperCase();
-    source='健保碼標籤後緊接十碼';
-   } else {
-    // Prefix token: must begin at character 1 and be separated from following
-    // text by whitespace or a clear punctuation separator. Never search inside.
-    const prefixMatch=l.text.match(/^([ABKN][A-Z0][0-9]{6}[0-9G][0-9])(?=\s|[,，;；|｜:：])/i);
-    if(prefixMatch && codeRegex.test(prefixMatch[1].toUpperCase())){
-     code=prefixMatch[1].toUpperCase();
-     source='文字框開頭完整十碼';
-    }
-   }
+  for(const m of scanCodes(l.text)){
+   add(m.code,'單一 OCR 文字框內符合格式',l.text,l.box,l.score,[l.index]);
   }
-
-  if(code) codeCandidates.push({...l,code,source});
-  else if(/健保碼/.test(l.text)) rejectedLabelLines.push(l);
  }
 
- const meds=lines.filter(l=>isMedicineLine(l.text));
- const used=new Set();
- const rows=meds.map(m=>{
-  let best=null,bestCost=Infinity;
-  for(const c of codeCandidates){
-   if(used.has(c.index))continue;
-   const dy=Math.abs(c.box.cy-m.box.cy);
-   const h=Math.max(1,m.box.h,c.box.h);
-   const maxDy=Math.min(125,Math.max(26,h*3.2+14));
-   if(dy>maxDy)continue;
-
-   const xGap=Math.max(0,Math.max(m.box.x0-c.box.x1,c.box.x0-m.box.x1));
-   const overlap=Math.max(0,Math.min(m.box.x1,c.box.x1)-Math.max(m.box.x0,c.box.x0));
-   const overlapRatio=overlap/Math.max(1,Math.min(m.box.w,c.box.w));
-   const cost=dy*2 + xGap*0.025 - overlapRatio*18 +
-     (c.source.includes('標籤')?-8:0) +
-     (c.source.includes('開頭')?-5:0);
-   if(cost<bestCost){bestCost=cost;best=c;}
+ // Build same-line groups. Only combine horizontally adjacent boxes with
+ // meaningful vertical overlap and a small gap; never join distant page text.
+ const sorted=[...lines].sort((a,b)=>a.box.cy-b.box.cy || a.box.x0-b.box.x0);
+ const groups=[];
+ for(const l of sorted){
+  let target=null;
+  for(const g of groups){
+   const last=g[g.length-1];
+   const verticalOverlap=Math.max(0,Math.min(last.box.y1,l.box.y1)-Math.max(last.box.y0,l.box.y0));
+   const overlapRatio=verticalOverlap/Math.max(1,Math.min(last.box.h,l.box.h));
+   const gap=l.box.x0-last.box.x1;
+   const maxGap=Math.max(18,Math.min(70,Math.max(last.box.h,l.box.h)*1.5));
+   if(overlapRatio>=0.35 && gap>=-8 && gap<=maxGap){target=g;break;}
   }
-  if(best)used.add(best.index);
-  return {
-   code:best?best.code:'',
-   name:m.text,
-   raw:best?best.text:'此藥品列未找到可確認的健保碼文字框',
-   confidence:best&&best.score!==null?best.score*100:null,
-   medicineScore:m.score!==null?m.score*100:null,
-   source:best?best.source:'',
-   pairing:best?'依 OCR 文字框垂直列位置配對':'未能建立可靠配對',
-   needsReview:!best,
-   y:m.box.cy
+  if(target)target.push(l); else groups.push([l]);
+ }
+ for(const g of groups){
+  if(g.length<2)continue;
+  const joined=g.map(x=>x.text).join('');
+  const box={
+   x0:Math.min(...g.map(x=>x.box.x0)), y0:Math.min(...g.map(x=>x.box.y0)),
+   x1:Math.max(...g.map(x=>x.box.x1)), y1:Math.max(...g.map(x=>x.box.y1)),
+   cx:0,cy:0,w:0,h:0
   };
- });
-
- for(const c of codeCandidates){
-  if(!used.has(c.index)){
-   rows.push({
-    code:c.code,name:'藥品項目／列關係待確認',raw:c.text,
-    confidence:c.score!==null?c.score*100:null,
-    source:c.source,pairing:'尚未配對到藥名',
-    needsReview:true,y:c.box.cy
-   });
+  box.cx=(box.x0+box.x1)/2;box.cy=(box.y0+box.y1)/2;
+  box.w=box.x1-box.x0;box.h=box.y1-box.y0;
+  const ids=g.map(x=>x.index);
+  const scores=g.map(x=>x.score).filter(x=>x!==null);
+  for(const m of scanCodes(joined)){
+   add(m.code,'相鄰 OCR 文字框合併',joined,box,scores.length?scores.reduce((a,b)=>a+b,0)/scores.length:null,ids);
   }
  }
- for(const l of rejectedLabelLines){
-  rows.push({
-   code:'',name:'健保碼標籤後方辨識不完整',
-   raw:l.text,confidence:l.score!==null?l.score*100:null,
-   source:'標籤文字',pairing:'請人工檢查原圖',
-   needsReview:true,y:l.box.cy
-  });
+
+ // Deduplicate identical codes while retaining all source occurrences.
+ const byCode=new Map();
+ for(const c of found){
+  if(!byCode.has(c.code))byCode.set(c.code,{...c,occurrences:[]});
+  const entry=byCode.get(c.code);
+  entry.occurrences.push({source:c.source,raw:c.raw,box:c.box,score:c.score,indices:c.indices});
  }
- rows.sort((a,b)=>(a.y??0)-(b.y??0));
- return {lines,rows,candidates:codeCandidates};
+ const rows=[...byCode.values()].map(c=>({
+  code:c.code,
+  name:'健保碼候選',
+  raw:c.raw,
+  confidence:c.score===null?null:c.score*100,
+  source:c.source,
+  pairing:`共 ${c.occurrences.length} 個辨識位置`,
+  needsReview:true,
+  occurrences:c.occurrences,
+  y:c.box.cy
+ })).sort((a,b)=>(a.y??0)-(b.y??0));
+
+ return {lines,rows,candidates:found};
 }
 function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function drawList(){
@@ -356,12 +319,12 @@ $('ocrBtn').onclick=async()=>{
   $('ocrStatus').textContent='正在辨識中文、英文與數字…';$('bar').style.width='35%';
   const [result]=await engine.predict(cropped);
   const parsed=parsePaddleItems(result.items||[]);
-  drugs=parsed.rows.map(r=>({code:r.code,name:r.name,raw:r.raw,confirmed:false,fuzzy:false,confidence:r.confidence,needsReview:r.needsReview}));
+  drugs=parsed.rows.map(r=>({code:r.code,name:'健保碼候選',raw:r.raw,source:r.source,pairing:r.pairing,confirmed:false,fuzzy:false,confidence:r.confidence,needsReview:true,occurrences:r.occurrences}));
   current=0;drawList();
   $('ocrDebug').style.display='block';
   $('ocrCandidates').textContent=(parsed.lines||[]).map((l,i)=>`${String(i+1).padStart(2,'0')}. ${l.text}  [x:${Math.round(l.box.x0)}-${Math.round(l.box.x1)}, y:${Math.round(l.box.y0)}-${Math.round(l.box.y1)}]  [score:${l.score===null?'—':(l.score*100).toFixed(1)+'%'}]`).join('\n')||'框選區域內沒有辨識到文字。';
   $('bar').style.width='100%';
-  $('ocrStatus').textContent=`完成：PaddleOCR 辨識 ${parsed.lines.length} 個文字區塊，整理出 ${drugs.length} 個待核對項目，其中 ${drugs.filter(d=>d.code).length} 個取得格式候選（包含獨立文字框及標籤後緊接代碼）。請逐項確認有無漏列；未能由完整文字框或明確標籤定位的黏連代碼不會任意截取。`;
+  $('ocrStatus').textContent=`完成：PaddleOCR 辨識 ${parsed.lines.length} 個文字區塊，整理出 ${drugs.length} 個待核對項目，共擷取 ${drugs.filter(d=>d.code).length} 組符合格式的健保碼候選（相同代碼已去重）。請逐項確認有無漏列；未能由完整文字框或明確標籤定位的黏連代碼不會任意截取。`;
   if(!drugs.length)$('list').innerHTML='<p class="muted">尚未找到可配對的藥品列或完整獨立健保碼。請檢查框選範圍，或由藥師人工補入。</p>';
  }catch(err){
   console.error(err);
@@ -370,7 +333,7 @@ $('ocrBtn').onclick=async()=>{
  }finally{$('ocrBtn').disabled=!cropReady;}
 };
 $('demoBtn').onclick=()=>{setDrugs(['BC25391100','AC61415155','BC24046100']);$('ocrStatus').textContent='已載入三筆去識別化測試碼（非即時 OCR）';};
-$('addManual').onclick=()=>{const v=$('manual').value.trim().toUpperCase();if(!pattern.test(v)){alert('請輸入完整 10 碼健保碼：必須以 A、B 或 N 開頭，且不可含有前綴或其他字元。');return;}if(!drugs.some(d=>d.code===v))drugs.push({code:v,name:'人工新增／藥名待確認',confirmed:true});$('manual').value='';drawList();};
+$('addManual').onclick=()=>{const v=$('manual').value.trim().toUpperCase();if(!pattern.test(v)){alert('請輸入完整 10 碼健保碼：首碼 A/B/K/N/X；第二碼 A/B/C/D/0；第 3–7 碼為數字；第 8 碼為 1–5；第 9–10 碼為英數字。');return;}if(!drugs.some(d=>d.code===v))drugs.push({code:v,name:'人工新增／藥名待確認',confirmed:true});$('manual').value='';drawList();};
 $('startReview').onclick=()=>{$('reviewCard').classList.remove('hidden');current=0;renderReview();$('reviewCard').scrollIntoView({behavior:'smooth'});};
 $('prev').onclick=()=>{if(current>0){current--;renderReview();}};
 $('next').onclick=()=>{if(current<drugs.length-1){current++;renderReview();}else{$('reviewCard').classList.add('hidden');$('listCard').scrollIntoView({behavior:'smooth'});}};
