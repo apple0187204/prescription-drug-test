@@ -46,7 +46,12 @@ input[type=text]{width:100%;border:1px solid #cbd5df;border-radius:9px;padding:1
 </div>
 <img id="preview" class="preview" alt="處方預覽">
 <div class="row" style="margin-top:10px"><button class="btn" id="ocrBtn" disabled>開始辨識健保碼</button><button class="btn secondary" id="demoBtn">載入測試清單</button></div>
-<div id="ocrStatus" class="muted" style="margin-top:8px">尚未選擇處方</div><div class="progress"><div class="bar" id="bar"></div></div>
+<div id="ocrStatus" class="muted" style="margin-top:8px">尚未選擇處方</div>
+<details id="ocrDebug" style="display:none;margin-top:10px">
+ <summary style="cursor:pointer;color:#1769aa;font-size:13px">查看 OCR 擷取到的候選片段（僅在本機顯示）</summary>
+ <p class="muted">以下是 OCR 擷取的 10 字元片段，不是已確認的健保碼。請只在去識別化測試處方上查看；內容不會上傳或儲存。</p>
+ <pre id="ocrCandidates" style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f6f8;padding:10px;border-radius:8px;font-size:12px"></pre>
+</details><div class="progress"><div class="bar" id="bar"></div></div>
 </section>
 
 <section class="card" id="listCard">
@@ -136,7 +141,7 @@ function scan(text){
   // Only propose one-character corrections; never silently auto-correct a code.
   if(bad.length===1){let i=bad[0];for(const c of (alternatives[raw[i]]||[])){let candidate=raw.slice(0,i)+c+raw.slice(i+1);if(pattern.test(candidate))uncertain.push({raw,candidate,position:i+1});}}
  }
- return {exact,uncertain,candidateCount:seen.size};
+ return {exact,uncertain,candidateCount:seen.size,candidateSamples:[...seen].slice(0,30)};
 }
 async function makeEnhancedImage(file){
  const bitmap=await createImageBitmap(file);
@@ -213,6 +218,9 @@ $('ocrBtn').onclick=async()=>{
   drawList();
   const chars=Math.max(text1.length,text2.length);
   const candidateCount=Math.max(found1.candidateCount,found2.candidateCount);
+  const samples=[...new Set([...found1.candidateSamples,...found2.candidateSamples])].slice(0,30);
+  $('ocrDebug').style.display='block';
+  $('ocrCandidates').textContent=samples.length?samples.map((x,i)=>`${String(i+1).padStart(2,'0')}. ${x}`).join('\\n'):'沒有擷取到 10 字元片段。';
   $('ocrStatus').textContent=`完成：讀取到約 ${chars} 個文字字元，找到 ${candidateCount} 組可能的代碼片段；其中 ${exact.length} 組符合格式、${uncertain.length} 組為模糊候選。尚未經官方驗證。`;
  }catch(err){
   const message=err&&err.message?err.message:String(err);
